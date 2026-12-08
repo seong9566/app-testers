@@ -420,6 +420,16 @@ jobs:
           sudo pfctl -E 2>/dev/null || true
           sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
 
+      # Joins the runner to the tailnet as an ephemeral tag:ci node, so the app in the
+      # simulator (which shares the Mac's network) reaches the dev server on hsmac.
+      - name: Tailscale
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          ping: hsmac
+
       - name: Simulator
         env:
           MODEL_NAME: ${{ matrix.simulator }}

@@ -9,13 +9,15 @@ A Korean app for people who keep leaving home late. The user registers places
 to leave and, at that time, rings an alarm and talks the user out of the door.
 
 ## Known limits of this test run (do NOT report these as bugs)
-- There is no backend server here. When the app cannot reach it, it computes with
-  fixed values and shows "임시값입니다 — <reason>". That banner is expected.
-  DO report it if the reason is missing, unclear, or the numbers are shown as if real.
+- The backend server and the Naver map key ARE available in this run. Place search,
+  map, route and leave-time calculation should work. Report any "서버에 연결할 수
+  없습니다", "임시값입니다" banner, map error or failed search as a bug, with the
+  exact text and the step that caused it.
 - Without a home place, the home screen shows `--:--` and "계획 불가". Expected.
   DO report it if the screen does not tell the user what to do next.
-- If the map key is missing, place registration shows a reason and stops. Expected.
-  Report only if that reason is confusing or leaves the user stuck with no way back.
+- The server is a shared development server. Use clearly fake names for what you
+  create (start every place and schedule name with "테스트"), and delete the
+  schedules you created at the end, as part of step 4.
 - Real calls, VoIP, AlarmKit ringing and push notifications do not work in the
   Simulator. Do not wait for an alarm to ring. Permission prompts may still appear:
   answer them the way your persona would.
