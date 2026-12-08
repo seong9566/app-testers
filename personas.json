@@ -180,6 +180,33 @@
     "device": {"simulator": "iPhone 16e", "ios": 18, "text_size": "extra-large", "theme": "light"}
   },
   {
+    "id": "jiwoo",
+    "platform": "ios",
+    "profile": "Office worker, 29, reads Korean, always leaves home a few minutes late, commutes by subway in Seoul, impatient with long setup.",
+    "goal": "Set up the app and create a weekday alarm for arriving at the office at 09:00, as fast as possible.",
+    "locale": "ko-KR",
+    "geo": [37.5301, 127.1238],
+    "device": {"simulator": "iPhone 17 Pro", "ios": 26, "text_size": "large", "theme": "dark"}
+  },
+  {
+    "id": "soonja",
+    "platform": "ios",
+    "profile": "Retired, 67, reads Korean, uses the largest accessibility text on a small iPhone, not used to apps, reads every word slowly.",
+    "goal": "Understand what the app does and set one alarm for a hospital appointment without help.",
+    "locale": "ko-KR",
+    "geo": [37.5665, 126.978],
+    "device": {"simulator": "iPhone 16e", "ios": 26, "text_size": "accessibility-extra-extra-extra-large", "theme": "light", "increase_contrast": true}
+  },
+  {
+    "id": "taeyang",
+    "platform": "ios",
+    "profile": "University student, 22, reads Korean, taps fast, skips every explanation, tries odd input, refuses location access.",
+    "goal": "Reach the main screen quickly, then try to break schedule creation with odd times, emoji and very long names.",
+    "locale": "ko-KR",
+    "geo": [37.4979, 127.0276],
+    "device": {"simulator": "iPhone 17", "ios": 26, "text_size": "medium", "theme": "light"}
+  },
+  {
     "id": "tom",
     "platform": "web",
     "profile": "Plumber, 46, checks websites on an old small iPhone between jobs, has little time.",
