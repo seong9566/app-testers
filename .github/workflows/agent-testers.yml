@@ -428,7 +428,18 @@ jobs:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
-          ping: hsmac
+
+      # tailscaled built on macOS does not set the system DNS, so the dev server's name
+      # resolves through public DNS to the Funnel relay, where :8443 fails the TLS handshake.
+      # Pin it to hsmac's tailnet IP (the cert is for this name), and stop early if unreachable.
+      - name: Dev server over the tailnet
+        env: { SERVER_HOST: hsmac.tail94e53b.ts.net }
+        run: |
+          IP4=$(sudo tailscale ip -4 hsmac)
+          IP6=$(sudo tailscale ip -6 hsmac)
+          printf '%s %s\n%s %s\n' "$IP4" "$SERVER_HOST" "$IP6" "$SERVER_HOST" | sudo tee -a /etc/hosts
+          sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
+          curl -sSf --connect-timeout 5 --max-time 15 --retry 5 --retry-delay 3 --retry-all-errors "https://$SERVER_HOST:8443/health"
 
       - name: Simulator
         env:
