@@ -135,6 +135,15 @@ jobs:
       apk_sha256: ${{ steps.built.outputs.apk_sha256 }}
     steps:
       - uses: actions/checkout@v4
+      - name: TEMP source token check
+        if: inputs.source_repo != ''
+        env:
+          ALT: ${{ secrets.ALT_SOURCE_REPO_TOKEN }}
+          MATCH: ${{ inputs.source_repo == vars.ALT_SOURCE_REPO }}
+          REPO: ${{ inputs.source_repo }}
+        run: |
+          echo "repo matches ALT_SOURCE_REPO: $MATCH, ALT token length ${#ALT}, github_pat_ prefix: $([[ $ALT == github_pat_* ]] && echo yes || echo no)"
+          [ -n "$ALT" ] && curl -s -o /dev/null -w 'API with ALT token: %{http_code}\n' -H "Authorization: Bearer $ALT" "https://api.github.com/repos/$REPO" || true
       - uses: actions/checkout@v4
         id: app_source
         if: inputs.source_repo != ''
