@@ -141,9 +141,21 @@ jobs:
         with:
           repository: ${{ inputs.source_repo }}
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}   # the secret only for a private app repo
+          # ALT_SOURCE_REPO_TOKEN: a second token for the one repo named in the ALT_SOURCE_REPO variable
+          token: ${{ inputs.source_repo == vars.ALT_SOURCE_REPO && secrets.ALT_SOURCE_REPO_TOKEN || secrets.SOURCE_REPO_TOKEN || github.token }}
           path: src
           persist-credentials: false
+      # Files the app's build reads but keeps out of git (Firebase config, local keys).
+      # From secrets only: a public repo's run inputs are public.
+      - name: App secret files (Android)
+        if: inputs.source_repo != ''
+        env:
+          APP_DIR: src/${{ inputs.app_dir }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+          SECRETS_PROPERTIES: ${{ secrets.ANDROID_SECRETS_PROPERTIES }}
+        run: |
+          [ -z "$GOOGLE_SERVICES_JSON" ] || printf '%s\n' "$GOOGLE_SERVICES_JSON" > "$APP_DIR/app/google-services.json"
+          [ -z "$SECRETS_PROPERTIES" ] || printf '%s\n' "$SECRETS_PROPERTIES" > "$APP_DIR/secrets.properties"
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - uses: actions/setup-java@v4
@@ -273,6 +285,25 @@ jobs:
           sudo systemctl restart dnsmasq
           for h in $HOSTS; do for ip in $(dig +short A "$h" @8.8.8.8 | grep -E '^[0-9.]+$'); do sudo iptables -I OUTPUT -d "$ip" -j REJECT; done; done
 
+      # An app server on a private network: with the ANDROID_TAILNET variable set to true, join the
+      # tailnet as an ephemeral tag:ci node and reach it through the subnet route a node there advertises.
+      - name: Tailscale subnet route
+        if: vars.ANDROID_TAILNET == 'true'
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          args: --accept-routes --accept-dns=false
+      # Stop before the agent when the app's server (SERVER_PROBE_URL secret) is out of reach
+      - name: App server reachable
+        env: { PROBE: "${{ secrets.SERVER_PROBE_URL }}" }
+        run: |
+          [ -z "$PROBE" ] && exit 0
+          curl -s -o /dev/null --connect-timeout 10 --max-time 15 --retry 3 --retry-delay 3 --retry-all-errors -w 'App server: HTTP %{http_code}\n' "$PROBE" \
+            || { echo "::error::The app's server is out of reach from this runner"
+                 sudo tailscale status 2>/dev/null | head -5; ip route show table 52 2>/dev/null | grep -v '^100\.' | head -5; exit 1; }
+
       - name: Device profile (fallback to pixel_6)
         id: profile
         env: { WANTED: "${{ matrix.profile }}" }
@@ -322,6 +353,12 @@ jobs:
           sudo iptables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
           sudo ip6tables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
 
+      # Test account for an app behind a login, from a secret: the agent reads it in
+      # briefs/test-account.md, written here and never committed.
+      - name: Test account
+        env: { TEST_ACCOUNT: "${{ secrets.TEST_ACCOUNT }}" }
+        run: |
+          [ -z "$TEST_ACCOUNT" ] || printf '# Test account\n\n%s\n' "$TEST_ACCOUNT" > briefs/test-account.md
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:

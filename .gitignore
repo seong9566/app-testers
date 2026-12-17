@@ -8,3 +8,6 @@ demo-app/ios/
 demo-app/.expo/
 .DS_Store
 __pycache__/
+
+# Written at run time from the TEST_ACCOUNT secret
+briefs/test-account.md
