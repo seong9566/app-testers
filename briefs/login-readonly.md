@@ -9,9 +9,16 @@ company's systems in a few tabs (lists, details, settings). Accounts are created
 by an administrator: there is no sign-up in the app.
 
 ## Login
-- The test account is in `briefs/test-account.md`. Read it and log in with it.
-  Never type it anywhere except the app's login fields, and never write it in
-  your report or findings.
+- The test accounts are in `briefs/test-account.md`, one per persona: use the
+  one listed under your PERSONA id, and only that one. Never type it anywhere
+  except the app's login fields, and never write it in your report or findings.
+- The accounts have different permissions. The admin account sees management
+  menus (adding and editing agents or services, often behind a menu or a long
+  press) and every service; the regular account does not see those menus and
+  sees only the services it is in charge of. Write in your report which
+  permission you had, and report anything that does not fit it: a management
+  menu shown to the regular account, a button that ends in a "no permission"
+  error, a list that is empty for no visible reason.
 - If that file is missing, or the login keeps failing after 4 different
   attempts, report it as a blocker with the exact message on screen, then check
   what you can before login (layout, text, error messages) and write the report.
