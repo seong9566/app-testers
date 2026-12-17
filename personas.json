@@ -90,6 +90,24 @@
     "device": {"name": "Pixel 8, Android 15", "profile": "pixel_8", "android_api": 35, "font_scale": 1.0, "theme": "dark"}
   },
   {
+    "id": "minho",
+    "platform": "android",
+    "profile": "IT operator, 34, reads Korean, checks the status of the company's systems on the phone every morning, dark mode, scans fast.",
+    "goal": "Log in and see at a glance whether anything needs attention, then open one item for its details.",
+    "locale": "ko-KR",
+    "geo": [37.5665, 126.978],
+    "device": {"name": "Pixel 7, Android 14", "profile": "pixel_7", "android_api": 34, "font_scale": 1.0, "theme": "dark"}
+  },
+  {
+    "id": "youngsook",
+    "platform": "android",
+    "profile": "Team lead, 56, reads Korean, not technical, uses large text on a small phone, reads every label before tapping.",
+    "goal": "Log in and understand what each tab shows without help.",
+    "locale": "ko-KR",
+    "geo": [37.4979, 127.0276],
+    "device": {"name": "Small phone, Android 11", "profile": "Nexus 5", "android_api": 30, "font_scale": 1.3, "theme": "light"}
+  },
+  {
     "id": "clara",
     "platform": "ios",
     "profile": "Designer, 34, notices every misaligned pixel, refuses location access.",

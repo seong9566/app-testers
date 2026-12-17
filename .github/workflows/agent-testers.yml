@@ -144,6 +144,17 @@ jobs:
           token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}   # the secret only for a private app repo
           path: src
           persist-credentials: false
+      # Files the app's build reads but keeps out of git (Firebase config, local keys).
+      # From secrets only: a public repo's run inputs are public.
+      - name: App secret files (Android)
+        if: inputs.source_repo != ''
+        env:
+          APP_DIR: src/${{ inputs.app_dir }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
+          SECRETS_PROPERTIES: ${{ secrets.ANDROID_SECRETS_PROPERTIES }}
+        run: |
+          [ -z "$GOOGLE_SERVICES_JSON" ] || printf '%s\n' "$GOOGLE_SERVICES_JSON" > "$APP_DIR/app/google-services.json"
+          [ -z "$SECRETS_PROPERTIES" ] || printf '%s\n' "$SECRETS_PROPERTIES" > "$APP_DIR/secrets.properties"
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - uses: actions/setup-java@v4
@@ -322,6 +333,12 @@ jobs:
           sudo iptables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
           sudo ip6tables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
 
+      # Test account for an app behind a login, from a secret: the agent reads it in
+      # briefs/test-account.md, written here and never committed.
+      - name: Test account
+        env: { TEST_ACCOUNT: "${{ secrets.TEST_ACCOUNT }}" }
+        run: |
+          [ -z "$TEST_ACCOUNT" ] || printf '# Test account\n\n%s\n' "$TEST_ACCOUNT" > briefs/test-account.md
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
