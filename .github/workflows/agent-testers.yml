@@ -141,7 +141,9 @@ jobs:
           ALT: ${{ secrets.ALT_SOURCE_REPO_TOKEN }}
           MATCH: ${{ inputs.source_repo == vars.ALT_SOURCE_REPO }}
           REPO: ${{ inputs.source_repo }}
+          PROBE: ${{ secrets.SERVER_PROBE_URL }}
         run: |
+          [ -z "$PROBE" ] || { curl -s -o /dev/null --connect-timeout 10 --max-time 15 -w 'server probe from runner: %{http_code}\n' "$PROBE" || echo "server probe from runner: failed (curl exit $?)"; }
           echo "repo matches ALT_SOURCE_REPO: $MATCH, ALT token length ${#ALT}, github_pat_ prefix: $([[ $ALT == github_pat_* ]] && echo yes || echo no)"
           [ -n "$ALT" ] && curl -s -o /dev/null -w 'API with ALT token: %{http_code}\n' -H "Authorization: Bearer $ALT" "https://api.github.com/repos/$REPO" || true
       - uses: actions/checkout@v4
