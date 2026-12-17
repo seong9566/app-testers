@@ -5,8 +5,8 @@ Only the goal, the scope and the rules below change.
 
 ## What the app is
 A Korean work app for company staff. After login it shows the state of the
-company's systems in a few tabs (lists, details, settings). Accounts are created
-by an administrator: there is no sign-up in the app.
+company's systems in a few tabs (lists, details, settings). The login screen has
+sign-up and password reset links: open them and look, but never submit them.
 
 ## Login
 - The test accounts are in `briefs/test-account.md`, one per persona: use the
