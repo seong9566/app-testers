@@ -141,7 +141,8 @@ jobs:
         with:
           repository: ${{ inputs.source_repo }}
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}   # the secret only for a private app repo
+          # ALT_SOURCE_REPO_TOKEN: a second token for the one repo named in the ALT_SOURCE_REPO variable
+          token: ${{ inputs.source_repo == vars.ALT_SOURCE_REPO && secrets.ALT_SOURCE_REPO_TOKEN || secrets.SOURCE_REPO_TOKEN || github.token }}
           path: src
           persist-credentials: false
       # Files the app's build reads but keeps out of git (Firebase config, local keys).
