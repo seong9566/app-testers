@@ -285,16 +285,16 @@ jobs:
           sudo systemctl restart dnsmasq
           for h in $HOSTS; do for ip in $(dig +short A "$h" @8.8.8.8 | grep -E '^[0-9.]+$'); do sudo iptables -I OUTPUT -d "$ip" -j REJECT; done; done
 
-      # An app server that only takes traffic from one network: join the tailnet as an ephemeral
-      # tag:ci node and go out through the exit node named in the ANDROID_EXIT_NODE variable.
-      - name: Tailscale exit node
-        if: vars.ANDROID_EXIT_NODE != ''
+      # An app server on a private network: with the ANDROID_TAILNET variable set to true, join the
+      # tailnet as an ephemeral tag:ci node and reach it through the subnet route a node there advertises.
+      - name: Tailscale subnet route
+        if: vars.ANDROID_TAILNET == 'true'
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
-          args: --exit-node=${{ vars.ANDROID_EXIT_NODE }} --accept-dns=false
+          args: --accept-routes --accept-dns=false
       # Stop before the agent when the app's server (SERVER_PROBE_URL secret) is out of reach
       - name: App server reachable
         env: { PROBE: "${{ secrets.SERVER_PROBE_URL }}" }
@@ -302,8 +302,7 @@ jobs:
           [ -z "$PROBE" ] && exit 0
           curl -s -o /dev/null --connect-timeout 10 --max-time 15 --retry 3 --retry-delay 3 --retry-all-errors -w 'App server: HTTP %{http_code}\n' "$PROBE" \
             || { echo "::error::The app's server is out of reach from this runner"
-                 sudo tailscale status 2>/dev/null | head -5; sudo tailscale ping -c 3 "${{ vars.ANDROID_EXIT_NODE }}" 2>&1 | tail -2
-                 ip route get 1.1.1.1; curl -s --max-time 10 -w '\n' https://api.ipify.org | sed 's/^/egress IP: /'; exit 1; }
+                 sudo tailscale status 2>/dev/null | head -5; ip route show table 52 2>/dev/null | grep -v '^100\.' | head -5; exit 1; }
 
       - name: Device profile (fallback to pixel_6)
         id: profile
