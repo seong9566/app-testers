@@ -301,7 +301,9 @@ jobs:
         run: |
           [ -z "$PROBE" ] && exit 0
           curl -s -o /dev/null --connect-timeout 10 --max-time 15 --retry 3 --retry-delay 3 --retry-all-errors -w 'App server: HTTP %{http_code}\n' "$PROBE" \
-            || { echo "::error::The app's server is out of reach from this runner"; exit 1; }
+            || { echo "::error::The app's server is out of reach from this runner"
+                 sudo tailscale status 2>/dev/null | head -5; sudo tailscale ping -c 3 "${{ vars.ANDROID_EXIT_NODE }}" 2>&1 | tail -2
+                 ip route get 1.1.1.1; curl -s --max-time 10 -w '\n' https://api.ipify.org | sed 's/^/egress IP: /'; exit 1; }
 
       - name: Device profile (fallback to pixel_6)
         id: profile
