@@ -9,9 +9,13 @@ company's systems in a few tabs (lists, details, settings). The login screen has
 sign-up and password reset links: open them and look, but never submit them.
 
 ## Login
-- The test accounts are in `briefs/test-account.md`, one per persona: use the
-  one listed under your PERSONA id, and only that one. Never type it anywhere
-  except the app's login fields, and never write it in your report or findings.
+- The test accounts are in `briefs/test-account.md`: use the one listed for your
+  PERSONA id (or the one listed for every persona), and only that one. Never
+  invent other IDs, e-mails or passwords: this replaces the "change one thing"
+  rule of AGENT_BRIEF.md for the login step. On a failed login, only check what
+  you typed (keyboard language, capitals, the last character) and try again.
+  Never type the account anywhere except the app's login fields, and never
+  write it in your report or findings.
 - The accounts have different permissions. The admin account sees management
   menus (adding and editing agents or services, often behind a menu or a long
   press) and every service; the regular account does not see those menus and
@@ -19,8 +23,8 @@ sign-up and password reset links: open them and look, but never submit them.
   permission you had, and report anything that does not fit it: a management
   menu shown to the regular account, a button that ends in a "no permission"
   error, a list that is empty for no visible reason.
-- If that file is missing, or the login keeps failing after 4 different
-  attempts, report it as a blocker with the exact message on screen, then check
+- If that file is missing, or the login keeps failing after 3 attempts with the
+  given account, report it as a blocker with the exact message on screen, then check
   what you can before login (layout, text, error messages) and write the report.
 
 ## Read only (strict)

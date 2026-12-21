@@ -148,7 +148,7 @@ jobs:
       # Files the app's build reads but keeps out of git (Firebase config, local keys).
       # From secrets only: a public repo's run inputs are public.
       - name: App secret files (Android)
-        if: inputs.source_repo != ''
+        if: inputs.source_repo != '' && inputs.source_repo == vars.ALT_SOURCE_REPO
         env:
           APP_DIR: src/${{ inputs.app_dir }}
           GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
@@ -288,7 +288,7 @@ jobs:
       # An app server on a private network: with the ANDROID_TAILNET variable set to true, join the
       # tailnet as an ephemeral tag:ci node and reach it through the subnet route a node there advertises.
       - name: Tailscale subnet route
-        if: vars.ANDROID_TAILNET == 'true'
+        if: vars.ANDROID_TAILNET == 'true' && inputs.source_repo != '' && inputs.source_repo == vars.ALT_SOURCE_REPO
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -297,12 +297,12 @@ jobs:
           args: --accept-routes --accept-dns=false
       # Stop before the agent when the app's server (SERVER_PROBE_URL secret) is out of reach
       - name: App server reachable
+        if: inputs.source_repo != '' && inputs.source_repo == vars.ALT_SOURCE_REPO
         env: { PROBE: "${{ secrets.SERVER_PROBE_URL }}" }
         run: |
           [ -z "$PROBE" ] && exit 0
           curl -s -o /dev/null --connect-timeout 10 --max-time 15 --retry 3 --retry-delay 3 --retry-all-errors -w 'App server: HTTP %{http_code}\n' "$PROBE" \
-            || { echo "::error::The app's server is out of reach from this runner"
-                 sudo tailscale status 2>/dev/null | head -5; ip route show table 52 2>/dev/null | grep -v '^100\.' | head -5; exit 1; }
+            || { echo "::error::The app's server is out of reach from this runner"; exit 1; }
 
       - name: Device profile (fallback to pixel_6)
         id: profile
@@ -356,6 +356,7 @@ jobs:
       # Test account for an app behind a login, from a secret: the agent reads it in
       # briefs/test-account.md, written here and never committed.
       - name: Test account
+        if: inputs.source_repo != '' && inputs.source_repo == vars.ALT_SOURCE_REPO
         env: { TEST_ACCOUNT: "${{ secrets.TEST_ACCOUNT }}" }
         run: |
           [ -z "$TEST_ACCOUNT" ] || printf '# Test account\n\n%s\n' "$TEST_ACCOUNT" > briefs/test-account.md
