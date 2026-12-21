@@ -101,6 +101,7 @@ jobs:
       android: ${{ steps.m.outputs.android }}
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
+      project: ${{ steps.project.outputs.project }}
     steps:
       - uses: actions/checkout@v4
       - name: Check setup
@@ -113,6 +114,21 @@ jobs:
           TEMPLATE_KEY=3852fd09efc2d4fca26e8154e0595b241b82b850ddcc78bbee2961b03fb3a551
           KEY=$(sha256sum results_public.pem | cut -d' ' -f1)
           [ "$KEY" != "$TEMPLATE_KEY" ] || [ "$GITHUB_REPOSITORY" = pierridotite/mobile-agent-testers ] || { echo "::error::results_public.pem is still the template's key: run ./setup.sh, which creates your key and commits it"; exit 1; }
+      # Per-project secrets (<KEY>_APP_FILES, <KEY>_TEST_ACCOUNT ...) for the app repo, keyed by its
+      # name (scripts/project-key.sh), when its <KEY>_PROJECT variable is true. Otherwise the shared ones.
+      - name: Project key
+        id: key
+        env: { SOURCE_REPO: "${{ inputs.source_repo }}" }
+        run: echo "key=$(bash scripts/project-key.sh)" >> "$GITHUB_OUTPUT"
+      - name: Per-project secrets
+        id: project
+        if: steps.key.outputs.key != ''
+        env:
+          KEY: ${{ steps.key.outputs.key }}
+          ENABLED: ${{ vars[format('{0}_PROJECT', steps.key.outputs.key)] }}
+        run: |
+          [ "$ENABLED" != true ] || echo "project=$KEY" >> "$GITHUB_OUTPUT"
+          echo "Project $KEY: per-project secrets $([ "$ENABLED" = true ] && echo on || echo "off (set the ${KEY}_PROJECT variable to true)")"
       - id: m
         env:
           A: ${{ inputs.android_personas }}
@@ -141,21 +157,17 @@ jobs:
         with:
           repository: ${{ inputs.source_repo }}
           ref: ${{ inputs.ref }}
-          # ALT_SOURCE_REPO_TOKEN: a second token for the one repo named in the ALT_SOURCE_REPO variable
-          token: ${{ inputs.source_repo == vars.ALT_SOURCE_REPO && secrets.ALT_SOURCE_REPO_TOKEN || secrets.SOURCE_REPO_TOKEN || github.token }}
+          # Prefer the project's source token, then the organization token for a keyed project.
+          token: ${{ needs.plan.outputs.project != '' && (secrets[format('{0}_SOURCE_TOKEN', needs.plan.outputs.project)] || secrets.ORG_SOURCE_TOKEN) || secrets.SOURCE_REPO_TOKEN || github.token }}
           path: src
           persist-credentials: false
-      # Files the app's build reads but keeps out of git (Firebase config, local keys).
-      # From secrets only: a public repo's run inputs are public.
-      - name: App secret files (Android)
-        if: inputs.source_repo != '' && inputs.source_repo == vars.ALT_SOURCE_REPO
+      # The project secret supplies files the app build needs and keeps out of git.
+      - name: App files
+        if: needs.plan.outputs.project != '' && inputs.source_repo != ''
         env:
-          APP_DIR: src/${{ inputs.app_dir }}
-          GOOGLE_SERVICES_JSON: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON }}
-          SECRETS_PROPERTIES: ${{ secrets.ANDROID_SECRETS_PROPERTIES }}
-        run: |
-          [ -z "$GOOGLE_SERVICES_JSON" ] || printf '%s\n' "$GOOGLE_SERVICES_JSON" > "$APP_DIR/app/google-services.json"
-          [ -z "$SECRETS_PROPERTIES" ] || printf '%s\n' "$SECRETS_PROPERTIES" > "$APP_DIR/secrets.properties"
+          APP_DIR: ${{ inputs.app_dir }}
+          APP_FILES: ${{ secrets[format('{0}_APP_FILES', needs.plan.outputs.project)] }}
+        run: bash scripts/build/app-files.sh "src/$APP_DIR"
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - uses: actions/setup-java@v4
@@ -172,7 +184,7 @@ jobs:
           APP_DIR: ${{ inputs.source_repo != '' && format('src/{0}', inputs.app_dir) || inputs.app_dir }}
           BUILD_COMMAND: ${{ inputs.android_build }}
           BUILD_ARGS: ${{ inputs.build_args }}
-          BUILD_ARGS_SECRET: ${{ secrets.BUILD_ARGS }}
+          BUILD_ARGS_SECRET: ${{ needs.plan.outputs.project == '' && secrets.BUILD_ARGS || secrets[format('{0}_BUILD_ARGS', needs.plan.outputs.project)] }}
           ARTIFACT: ${{ inputs.apk_path }}
           FRAMEWORK: ${{ inputs.framework }}   # through env, like the others: ${{ }} in run: is shell
         run: bash scripts/build/android.sh "$APP_DIR" "$FRAMEWORK"
@@ -214,9 +226,15 @@ jobs:
         with:
           repository: ${{ inputs.source_repo }}
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}   # the secret only for a private app repo
+          token: ${{ needs.plan.outputs.project != '' && (secrets[format('{0}_SOURCE_TOKEN', needs.plan.outputs.project)] || secrets.ORG_SOURCE_TOKEN) || secrets.SOURCE_REPO_TOKEN || github.token }}
           path: src
           persist-credentials: false
+      - name: App files
+        if: needs.plan.outputs.project != '' && inputs.source_repo != ''
+        env:
+          APP_DIR: ${{ inputs.app_dir }}
+          APP_FILES: ${{ secrets[format('{0}_APP_FILES', needs.plan.outputs.project)] }}
+        run: bash scripts/build/app-files.sh "src/$APP_DIR"
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - uses: actions/setup-java@v4   # Kotlin Multiplatform builds call Gradle from Xcode
@@ -235,9 +253,9 @@ jobs:
           APP_DIR: ${{ inputs.source_repo != '' && format('src/{0}', inputs.app_dir) || inputs.app_dir }}
           BUILD_COMMAND: ${{ inputs.ios_build }}
           BUILD_ARGS: ${{ inputs.build_args }}
-          BUILD_ARGS_SECRET: ${{ secrets.BUILD_ARGS }}
+          BUILD_ARGS_SECRET: ${{ needs.plan.outputs.project == '' && secrets.BUILD_ARGS || secrets[format('{0}_BUILD_ARGS', needs.plan.outputs.project)] }}
           ARTIFACT: ${{ inputs.ios_app_path }}
-          IOS_SCHEME: ${{ vars.IOS_SCHEME }}   # optional repo variable, for projects with several schemes
+          IOS_SCHEME: ${{ needs.plan.outputs.project == '' && vars.IOS_SCHEME || vars[format('{0}_IOS_SCHEME', needs.plan.outputs.project)] }}
           FRAMEWORK: ${{ inputs.framework }}   # through env, like the others: ${{ }} in run: is shell
         run: bash scripts/build/ios.sh "$APP_DIR" "$FRAMEWORK"
       - name: Encrypt .app
@@ -285,24 +303,22 @@ jobs:
           sudo systemctl restart dnsmasq
           for h in $HOSTS; do for ip in $(dig +short A "$h" @8.8.8.8 | grep -E '^[0-9.]+$'); do sudo iptables -I OUTPUT -d "$ip" -j REJECT; done; done
 
-      # An app server on a private network: with the ANDROID_TAILNET variable set to true, join the
-      # tailnet as an ephemeral tag:ci node and reach it through the subnet route a node there advertises.
+      # Projects with <KEY>_TAILNET set to true join as an ephemeral tag:ci node
+      # and reach their app server through an advertised subnet route.
       - name: Tailscale subnet route
-        if: vars.ANDROID_TAILNET == 'true' && inputs.source_repo != '' && inputs.source_repo == vars.ALT_SOURCE_REPO
+        if: needs.plan.outputs.project != '' && vars[format('{0}_TAILNET', needs.plan.outputs.project)] == 'true'
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
           oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
           tags: tag:ci
           args: --accept-routes --accept-dns=false
-      # Stop before the agent when the app's server (SERVER_PROBE_URL secret) is out of reach
+      # Stop before the agent if the project's <KEY>_SERVER_URL is out of reach.
       - name: App server reachable
-        if: inputs.source_repo != '' && inputs.source_repo == vars.ALT_SOURCE_REPO
-        env: { PROBE: "${{ secrets.SERVER_PROBE_URL }}" }
-        run: |
-          [ -z "$PROBE" ] && exit 0
-          curl -s -o /dev/null --connect-timeout 10 --max-time 15 --retry 3 --retry-delay 3 --retry-all-errors -w 'App server: HTTP %{http_code}\n' "$PROBE" \
-            || { echo "::error::The app's server is out of reach from this runner"; exit 1; }
+        if: needs.plan.outputs.project != ''
+        env:
+          PROBE: ${{ secrets[format('{0}_SERVER_URL', needs.plan.outputs.project)] }}
+        run: bash scripts/probe-server.sh
 
       - name: Device profile (fallback to pixel_6)
         id: profile
@@ -353,13 +369,14 @@ jobs:
           sudo iptables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
           sudo ip6tables -I OUTPUT -m owner --gid-owner noinet ! -o lo -j REJECT
 
-      # Test account for an app behind a login, from a secret: the agent reads it in
-      # briefs/test-account.md, written here and never committed.
-      - name: Test account
-        if: inputs.source_repo != '' && inputs.source_repo == vars.ALT_SOURCE_REPO
-        env: { TEST_ACCOUNT: "${{ secrets.TEST_ACCOUNT }}" }
-        run: |
-          [ -z "$TEST_ACCOUNT" ] || printf '# Test account\n\n%s\n' "$TEST_ACCOUNT" > briefs/test-account.md
+      # The agent reads the project's account and brief files when those secrets are set.
+      - name: Project files
+        id: project
+        if: needs.plan.outputs.project != ''
+        env:
+          TEST_ACCOUNT: ${{ secrets[format('{0}_TEST_ACCOUNT', needs.plan.outputs.project)] }}
+          PROJECT_BRIEF: ${{ secrets[format('{0}_BRIEF', needs.plan.outputs.project)] }}
+        run: bash scripts/project-files.sh
       - name: Emulator + agent
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -375,7 +392,7 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
-          BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
+          BRIEF: ${{ steps.project.outputs.brief || (inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief) }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
@@ -461,6 +478,7 @@ jobs:
       # Joins the runner to the tailnet as an ephemeral tag:ci node, so the app in the
       # simulator (which shares the Mac's network) reaches the dev server on hsmac.
       - name: Tailscale
+        if: needs.plan.outputs.project == ''
         uses: tailscale/github-action@v3
         with:
           oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
@@ -471,6 +489,7 @@ jobs:
       # resolves through public DNS to the Funnel relay, where :8443 fails the TLS handshake.
       # Pin it to hsmac's tailnet IP (the cert is for this name), and stop early if unreachable.
       - name: Dev server over the tailnet
+        if: needs.plan.outputs.project == ''
         env: { SERVER_HOST: hsmac.tail94e53b.ts.net }
         run: |
           IP4=$(sudo tailscale ip -4 hsmac)
@@ -478,6 +497,20 @@ jobs:
           printf '%s %s\n%s %s\n' "$IP4" "$SERVER_HOST" "$IP6" "$SERVER_HOST" | sudo tee -a /etc/hosts
           sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder || true
           curl -sSf --connect-timeout 5 --max-time 15 --retry 5 --retry-delay 3 --retry-all-errors "https://$SERVER_HOST:8443/health"
+
+      - name: Tailscale subnet route
+        if: needs.plan.outputs.project != '' && vars[format('{0}_TAILNET', needs.plan.outputs.project)] == 'true'
+        uses: tailscale/github-action@v3
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          oauth-secret: ${{ secrets.TS_OAUTH_SECRET }}
+          tags: tag:ci
+          args: --accept-routes --accept-dns=false
+      - name: App server reachable
+        if: needs.plan.outputs.project != ''
+        env:
+          PROBE: ${{ secrets[format('{0}_SERVER_URL', needs.plan.outputs.project)] }}
+        run: bash scripts/probe-server.sh
 
       - name: Simulator
         env:
@@ -511,6 +544,13 @@ jobs:
           GH_TOKEN: ${{ secrets.SOURCE_REPO_TOKEN || github.token }}
         run: bash scripts/bug_report.sh
 
+      - name: Project files
+        id: project
+        if: needs.plan.outputs.project != ''
+        env:
+          TEST_ACCOUNT: ${{ secrets[format('{0}_TEST_ACCOUNT', needs.plan.outputs.project)] }}
+          PROJECT_BRIEF: ${{ secrets[format('{0}_BRIEF', needs.plan.outputs.project)] }}
+        run: bash scripts/project-files.sh
       - name: Agent
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -524,7 +564,7 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
-          BRIEF: ${{ inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief }}
+          BRIEF: ${{ steps.project.outputs.brief || (inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief) }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
