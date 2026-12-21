@@ -116,6 +116,8 @@ jobs:
           [ "$KEY" != "$TEMPLATE_KEY" ] || [ "$GITHUB_REPOSITORY" = pierridotite/mobile-agent-testers ] || { echo "::error::results_public.pem is still the template's key: run ./setup.sh, which creates your key and commits it"; exit 1; }
       # Per-project secrets (<KEY>_APP_FILES, <KEY>_TEST_ACCOUNT ...) for the app repo, keyed by its
       # name (scripts/project-key.sh), when its <KEY>_PROJECT variable is true. Otherwise the shared ones.
+      # The key drops the owner: two app repos with the same name share one key.
+      # <KEY>_BRIEF replaces the default brief only (no bug_report, brief left at AGENT_BRIEF.md).
       - name: Project key
         id: key
         env: { SOURCE_REPO: "${{ inputs.source_repo }}" }
@@ -184,7 +186,7 @@ jobs:
           APP_DIR: ${{ inputs.source_repo != '' && format('src/{0}', inputs.app_dir) || inputs.app_dir }}
           BUILD_COMMAND: ${{ inputs.android_build }}
           BUILD_ARGS: ${{ inputs.build_args }}
-          BUILD_ARGS_SECRET: ${{ needs.plan.outputs.project == '' && secrets.BUILD_ARGS || secrets[format('{0}_BUILD_ARGS', needs.plan.outputs.project)] }}
+          BUILD_ARGS_SECRET: ${{ needs.plan.outputs.project == '' && secrets.BUILD_ARGS || needs.plan.outputs.project != '' && secrets[format('{0}_BUILD_ARGS', needs.plan.outputs.project)] || '' }}
           ARTIFACT: ${{ inputs.apk_path }}
           FRAMEWORK: ${{ inputs.framework }}   # through env, like the others: ${{ }} in run: is shell
         run: bash scripts/build/android.sh "$APP_DIR" "$FRAMEWORK"
@@ -253,9 +255,9 @@ jobs:
           APP_DIR: ${{ inputs.source_repo != '' && format('src/{0}', inputs.app_dir) || inputs.app_dir }}
           BUILD_COMMAND: ${{ inputs.ios_build }}
           BUILD_ARGS: ${{ inputs.build_args }}
-          BUILD_ARGS_SECRET: ${{ needs.plan.outputs.project == '' && secrets.BUILD_ARGS || secrets[format('{0}_BUILD_ARGS', needs.plan.outputs.project)] }}
+          BUILD_ARGS_SECRET: ${{ needs.plan.outputs.project == '' && secrets.BUILD_ARGS || needs.plan.outputs.project != '' && secrets[format('{0}_BUILD_ARGS', needs.plan.outputs.project)] || '' }}
           ARTIFACT: ${{ inputs.ios_app_path }}
-          IOS_SCHEME: ${{ needs.plan.outputs.project == '' && vars.IOS_SCHEME || vars[format('{0}_IOS_SCHEME', needs.plan.outputs.project)] }}
+          IOS_SCHEME: ${{ needs.plan.outputs.project == '' && vars.IOS_SCHEME || needs.plan.outputs.project != '' && vars[format('{0}_IOS_SCHEME', needs.plan.outputs.project)] || '' }}
           FRAMEWORK: ${{ inputs.framework }}   # through env, like the others: ${{ }} in run: is shell
         run: bash scripts/build/ios.sh "$APP_DIR" "$FRAMEWORK"
       - name: Encrypt .app
@@ -392,7 +394,7 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
-          BRIEF: ${{ steps.project.outputs.brief || (inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief) }}
+          BRIEF: ${{ inputs.bug_report == '' && inputs.brief == 'AGENT_BRIEF.md' && steps.project.outputs.brief || (inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief) }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ (inputs.replay_traces == '' || inputs.repair != '') && secrets.LLM_API_KEY || '' }}
@@ -564,7 +566,7 @@ jobs:
           LOCALE: ${{ matrix.locale }}
           GEO: ${{ matrix.geo }}
           APP_ID: ${{ inputs.app_id }}
-          BRIEF: ${{ steps.project.outputs.brief || (inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief) }}
+          BRIEF: ${{ inputs.bug_report == '' && inputs.brief == 'AGENT_BRIEF.md' && steps.project.outputs.brief || (inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md' || inputs.brief) }}
           MODEL: ${{ inputs.model }}
           LLM_BASE_URL: ${{ inputs.llm_base_url }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}

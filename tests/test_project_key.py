@@ -3,23 +3,37 @@ import os
 import re
 import subprocess
 import tempfile
+import textwrap
 import unittest
 from pathlib import Path
-
-import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOW = (ROOT / ".github/workflows/agent-testers.yml").read_text(encoding="utf-8")
 
 
 def job(name):
-    """Parse the steps and env of one workflow job."""
-    body = re.search(rf"\n  {name}:\n(.*?)(?=\n  [a-z-]+:\n|\Z)", WORKFLOW, re.S).group(1)
-    return yaml.safe_load(body)
+    """Text of one job of the workflow, up to the next job (no YAML parser on the CI's Python)."""
+    return re.search(rf"\n  {name}:\n(.*?)(?=\n  [a-z-]+:\n|\Z)", WORKFLOW, re.S).group(1)
 
 
 def step(job_name, step_name):
-    return next(item for item in job(job_name)["steps"] if item.get("name") == step_name)
+    """Text of one step of a job, up to the next step."""
+    body = job(job_name)
+    found = re.search(rf"\n      - name: {re.escape(step_name)}\n(.*?)(?=\n      - |\n      #|\Z)", body, re.S)
+    if not found:
+        raise AssertionError(f"no step {step_name!r} in {job_name}")
+    return found.group(1)
+
+
+def field(text, key):
+    """Value of a one-line `key: value` of a step (if, or one env entry)."""
+    found = re.search(rf"^ +{key}: (.*)$", text, re.M)
+    return found.group(1).strip() if found else None
+
+
+def run_script(text):
+    """The `run: |` block of a step, dedented."""
+    return textwrap.dedent(text.split("run: |\n", 1)[1])
 
 
 def run_bash(*args, cwd=ROOT, **env):
@@ -36,10 +50,9 @@ class ProjectKey(unittest.TestCase):
                 self.assertNotIn(old, WORKFLOW)
 
     def test_dispatch_inputs_stay_within_githubs_limit_of_25(self):
-        # PyYAML's YAML 1.1 resolver parses an unquoted "on" as True.
-        workflow = yaml.safe_load(WORKFLOW)
-        triggers = workflow.get("on", workflow.get(True))
-        inputs = triggers["workflow_dispatch"]["inputs"]
+        block = WORKFLOW.split("    inputs:\n", 1)[1].split("\npermissions:", 1)[0]
+        inputs = re.findall(r"^      ([a-z_]+):$", block, re.M)
+        self.assertGreater(len(inputs), 20)
         self.assertLessEqual(len(inputs), 25)
         self.assertNotIn("project", inputs)
 
@@ -57,8 +70,8 @@ class ProjectKey(unittest.TestCase):
 
     def test_per_project_secrets_only_with_the_project_variable(self):
         on = step("plan", "Per-project secrets")
-        self.assertEqual(on["env"]["ENABLED"], "${{ vars[format('{0}_PROJECT', steps.key.outputs.key)] }}")
-        script = on["run"]
+        self.assertEqual(field(on, "ENABLED"), "${{ vars[format('{0}_PROJECT', steps.key.outputs.key)] }}")
+        script = run_script(on)
         for value, want in (("true", "project=SENTINEL\n"), ("", ""), ("false", "")):
             with self.subTest(value=value), tempfile.TemporaryDirectory() as tmp:
                 output = Path(tmp) / "out"
@@ -66,17 +79,26 @@ class ProjectKey(unittest.TestCase):
                 out = run_bash("-e", "-c", script, KEY="SENTINEL", ENABLED=value, GITHUB_OUTPUT=str(output))
                 self.assertEqual(out.returncode, 0, out.stderr)
                 self.assertEqual(output.read_text(), want)
-        self.assertEqual(yaml.safe_load(WORKFLOW)["jobs"]["plan"]["outputs"]["project"],
-                         "${{ steps.project.outputs.project }}")
+        self.assertIn("      project: ${{ steps.project.outputs.project }}\n", job("plan"))
 
     def test_shared_build_args_and_scheme_only_without_project(self):
-        android = step("build-android", "Build APK (any framework, log kept private)")["env"]
-        ios = step("build-ios", "Build Simulator .app (any framework, arm64, unsigned, log kept private)")["env"]
-        build_args = "${{ needs.plan.outputs.project == '' && secrets.BUILD_ARGS || secrets[format('{0}_BUILD_ARGS', needs.plan.outputs.project)] }}"
-        for env in (android, ios):
-            self.assertEqual(env["BUILD_ARGS_SECRET"], build_args)
-        self.assertEqual(ios["IOS_SCHEME"],
-                         "${{ needs.plan.outputs.project == '' && vars.IOS_SCHEME || vars[format('{0}_IOS_SCHEME', needs.plan.outputs.project)] }}")
+        p = "needs.plan.outputs.project"
+        android = step("build-android", "Build APK (any framework, log kept private)")
+        ios = step("build-ios", "Build Simulator .app (any framework, arm64, unsigned, log kept private)")
+        build_args = (f"${{{{ {p} == '' && secrets.BUILD_ARGS || {p} != '' && "
+                      f"secrets[format('{{0}}_BUILD_ARGS', {p})] || '' }}}}")
+        for text in (android, ios):
+            self.assertEqual(field(text, "BUILD_ARGS_SECRET"), build_args)
+        self.assertEqual(field(ios, "IOS_SCHEME"),
+                         f"${{{{ {p} == '' && vars.IOS_SCHEME || {p} != '' && "
+                         f"vars[format('{{0}}_IOS_SCHEME', {p})] || '' }}}}")
+
+    def test_project_brief_replaces_only_the_default_brief(self):
+        want = ("${{ inputs.bug_report == '' && inputs.brief == 'AGENT_BRIEF.md' && steps.project.outputs.brief"
+                " || (inputs.bug_report != '' && inputs.brief == 'AGENT_BRIEF.md' && 'briefs/reproduce.md'"
+                " || inputs.brief) }}")
+        self.assertEqual(field(step("android", "Emulator + agent"), "BRIEF"), want)
+        self.assertEqual(field(step("ios", "Agent"), "BRIEF"), want)
 
     def test_project_steps_gated_on_project(self):
         for platform in ("android", "ios"):
@@ -87,10 +109,10 @@ class ProjectKey(unittest.TestCase):
                 (platform, "Project files"),
             ):
                 with self.subTest(job=job_name, step=name):
-                    self.assertTrue(step(job_name, name)["if"].startswith("needs.plan.outputs.project != ''"))
+                    self.assertTrue(field(step(job_name, name), "if").startswith("needs.plan.outputs.project != ''"))
         for name in ("Tailscale", "Dev server over the tailnet"):
             with self.subTest(step=name):
-                self.assertEqual(step("ios", name)["if"], "needs.plan.outputs.project == ''")
+                self.assertEqual(field(step("ios", name), "if"), "needs.plan.outputs.project == ''")
 
     def test_probe_failure_prints_nothing_but_the_error(self):
         out = run_bash("scripts/probe-server.sh", PROBE="http://127.0.0.1:9/",
@@ -106,7 +128,7 @@ class ProjectKey(unittest.TestCase):
         self.assertEqual(out.stdout + out.stderr, "")
 
     def test_project_files_writes_account_and_brief(self):
-        for account, brief in (("a", "b"), ("", "")):
+        for account, brief in (("a", "b"), ("a", ""), ("", "b"), ("", "")):
             with self.subTest(account=account, brief=brief), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 output = root / "output"
@@ -116,12 +138,14 @@ class ProjectKey(unittest.TestCase):
                 self.assertEqual(out.stdout + out.stderr, "")
                 if account:
                     self.assertEqual((root / "briefs/test-account.md").read_text(), "# Test account\n\na\n")
+                else:
+                    self.assertFalse((root / "briefs/test-account.md").exists())
+                if brief:
                     self.assertEqual((root / "briefs/project.md").read_text(), "b\n")
                     self.assertEqual(output.read_text(), "brief=briefs/project.md\n")
                 else:
-                    self.assertFalse((root / "briefs/test-account.md").exists())
                     self.assertFalse((root / "briefs/project.md").exists())
-                    self.assertFalse(output.exists())
+                    self.assertFalse(output.exists() and output.read_text())
 
 
 if __name__ == "__main__":

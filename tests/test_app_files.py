@@ -55,6 +55,32 @@ class AppFiles(unittest.TestCase):
                 self.assertIn("::error::APP_FILES has a path outside the app folder", out.stdout + out.stderr)
                 self.assertEqual(list(self.app.iterdir()), [])
 
+    def test_refuses_link_members(self):
+        packed = io.BytesIO()
+        with tarfile.open(fileobj=packed, mode="w:gz") as tar:
+            link = tarfile.TarInfo("conf")
+            link.type, link.linkname = tarfile.SYMTYPE, "/etc"
+            tar.addfile(link)
+        out = self.unpack(base64.b64encode(packed.getvalue()).decode("ascii"))
+        self.assertNotEqual(out.returncode, 0)
+        self.assertIn("::error::APP_FILES has a path outside the app folder", out.stdout + out.stderr)
+        self.assertEqual(list(self.app.iterdir()), [])
+
+    def test_refuses_an_app_folder_reached_through_a_link_or_parent(self):
+        work = self.app.parent
+        outside = work / "outside"
+        outside.mkdir()
+        (work / "src").mkdir()
+        (work / "src/app").symlink_to(outside)
+        for app in ("src/app", "src/../outside"):
+            with self.subTest(app=app):
+                out = subprocess.run(["bash", str(ROOT / "scripts/build/app-files.sh"), app], cwd=work,
+                                     env=dict(os.environ, APP_FILES=archive({"x.json": b"{}"})),
+                                     capture_output=True, text=True)
+                self.assertNotEqual(out.returncode, 0)
+                self.assertIn("::error::APP_FILES has a path outside the app folder", out.stdout + out.stderr)
+                self.assertEqual(list(outside.iterdir()), [])
+
     def test_bad_base64_fails_without_printing_it(self):
         invalid = "broken-base64-secret!"
         out = self.unpack(invalid)

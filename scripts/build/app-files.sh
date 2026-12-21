@@ -18,6 +18,11 @@ import tarfile
 from pathlib import Path, PurePosixPath
 
 archive, app = sys.argv[1:]
+# The workflow passes the app folder relative to the runner's workspace (src/<app_dir>):
+# none of its parts may be .. or a link out of the checkout.
+if not Path(app).is_absolute() and (
+        ".." in PurePosixPath(app).parts or any(p.is_symlink() for p in [Path(app), *Path(app).parents])):
+    sys.exit(2)
 with open(archive, "wb") as output:
     output.write(base64.b64decode("".join(os.environ["APP_FILES"].split()), validate=True))
 
